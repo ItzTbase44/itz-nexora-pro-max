@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { formatBytes, formatDuration, qualityLabel } from "./format";
+import { languageFromCode, nextPlayableMedia, parsePreferences, type AppLanguage } from "./preferences";
+import { text } from "./locale";
 import "./style.css";
 
 type MediaType = "photo" | "video" | "audio" | "document";
@@ -25,6 +27,7 @@ interface MediaResponse {
 }
 interface TelegramWebApp {
   initData: string;
+  initDataUnsafe?: { user?: { first_name?: string; last_name?: string; username?: string; language_code?: string } };
   ready(): void;
   expand(): void;
   colorScheme?: "light" | "dark";
@@ -44,6 +47,14 @@ type Destination = (typeof destinations)[number];
 
 function App() {
   const webApp = window.Telegram?.WebApp;
+  const telegramUser = webApp?.initDataUnsafe?.user;
+  const [preferences, setPreferences] = useState(() => {
+    let stored: string | null = null;
+    try { stored = window.localStorage.getItem("nexora-library-preferences"); } catch { /* Storage is optional. */ }
+    const parsed = parsePreferences(stored, languageFromCode(telegramUser?.language_code));
+    return stored ? parsed : { ...parsed, lightMode: webApp?.colorScheme === "light" };
+  });
+  const t = (key: Parameters<typeof text>[1]) => text(preferences.language, key);
   const [items, setItems] = useState<MediaItem[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [category, setCategory] = useState<Category>("All");
@@ -53,7 +64,6 @@ function App() {
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [lightMode, setLightMode] = useState(webApp?.colorScheme === "light");
   const [reloadKey, setReloadKey] = useState(0);
   const [selected, setSelected] = useState<MediaItem | null>(null);
   const [reportReason, setReportReason] = useState("unsafe");
@@ -61,7 +71,13 @@ function App() {
   const [reportSent, setReportSent] = useState(false);
   const [reportError, setReportError] = useState("");
   const [sessionReady, setSessionReady] = useState(false);
-  const progressSentAt = useRef(0);
+  const [sessionRetry, setSessionRetry] = useState(0);
+  const progressSentAt = useRef(new Map<string, number>());
+  const closePlayerRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    try { window.localStorage.setItem("nexora-library-preferences", JSON.stringify(preferences)); } catch { /* Storage is optional. */ }
+  }, [preferences]);
 
   function endpoint(path: string): string {
     return new URL(path, API_ORIGIN || window.location.origin).toString();
@@ -91,6 +107,8 @@ function App() {
     webApp?.ready();
     webApp?.expand();
     let active = true;
+    setLoading(true);
+    setError("");
     const initData = webApp?.initData;
     if (!initData) {
       setError("Open this library from the Nexora Telegram bot.");
@@ -108,13 +126,33 @@ function App() {
     }).then(() => {
       if (active) setSessionReady(true);
     }).catch((reason: unknown) => {
-      if (active) setError(reason instanceof Error ? reason.message : "The library could not be loaded.");
+      if (active) {
+        setError(reason instanceof Error ? reason.message : "The library could not be loaded.");
+        setLoading(false);
+      }
     });
     return () => { active = false; };
-  }, [webApp]);
+  }, [webApp, sessionRetry]);
 
   useEffect(() => {
-    if (!sessionReady) return;
+    if (!selected) return;
+    closePlayerRef.current?.focus();
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSelected(null);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [selected]);
+
+  useEffect(() => {
+    if (!sessionReady || destination === "Profile") {
+      if (destination === "Profile") {
+        setItems([]);
+        setCursor(null);
+        setLoading(false);
+      }
+      return;
+    }
     let active = true;
     setLoading(true);
     setError("");
@@ -182,17 +220,27 @@ function App() {
     }
   }
 
-  async function saveProgress(item: MediaItem, progressSeconds: number) {
+  async function saveProgress(item: MediaItem, progressSeconds: number, force = false) {
     const now = Date.now();
-    if (now - progressSentAt.current < 15_000 && progressSeconds < 3) return;
-    if (now - progressSentAt.current < 15_000) return;
-    progressSentAt.current = now;
-    await fetch(endpoint(`/api/media/${encodeURIComponent(item.id)}/progress`), {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({ progressSeconds: Math.floor(progressSeconds) }),
-    });
+    const lastSent = progressSentAt.current.get(item.id) ?? 0;
+    if (!force && now - lastSent < 15_000) return;
+    progressSentAt.current.set(item.id, now);
+    try {
+      const response = await fetch(endpoint(`/api/media/${encodeURIComponent(item.id)}/progress`), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ progressSeconds: Math.floor(progressSeconds) }),
+      });
+      if (!response.ok) setNotice("Playback progress could not be saved.");
+    } catch {
+      setNotice("Playback progress could not be saved.");
+    }
+  }
+
+  function playNext(item: MediaItem) {
+    const next = nextPlayableMedia(items, item.id, preferences.autoNext);
+    if (next) setSelected(next);
   }
 
   async function signOut() {
@@ -202,39 +250,63 @@ function App() {
     setError("Session ended. Reopen this Mini App from the bot.");
   }
 
-  const heading = destination === "Search" ? "Find a story" : destination === "Explore" ? "Explore" : "Recently added";
+  function retryLibrary() {
+    setError("");
+    setLoading(true);
+    setSessionRetry((value) => value + 1);
+    setReloadKey((value) => value + 1);
+  }
+
+  const heading = destination === "Search" ? t("search") : destination === "Explore" ? t("explore") : t("recent");
   return (
-    <main className={lightMode ? "app light" : "app"}>
+    <main className={preferences.lightMode ? "app light" : "app"} lang={preferences.language} dir={["ar", "ur"].includes(preferences.language) ? "rtl" : "ltr"}>
       <header className="topbar">
         <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setDestination("Home"); setNotice(""); }}>
           <span className="brand-mark">N</span><span>NEXORA <small>LIBRARY</small></span>
         </a>
-        <button className="icon-button" aria-label="Toggle light or dark mode" onClick={() => setLightMode((value) => !value)}>
-          {lightMode ? "☾" : "☼"}
+        <button className="icon-button" aria-label={t("appearance")} aria-pressed={preferences.lightMode} onClick={() => setPreferences((current) => ({ ...current, lightMode: !current.lightMode }))}>
+          {preferences.lightMode ? "☾" : "☼"}
         </button>
       </header>
       <section className="hero">
         <div className="hero-copy">
           <p className="eyebrow"><span className="live-dot" /> YOUR PRIVATE COLLECTION</p>
-          <h1>Stories worth<br /><em>coming back to.</em></h1>
-          <p className="hero-caption">A considered home for the media your communities choose to share.</p>
+          <h1>{t("heroFirst")}<br /><em>{t("heroSecond")}</em></h1>
+          <p className="hero-caption">{t("heroCaption")}</p>
         </div>
         <div className="hero-orbit" aria-hidden="true"><div className="orbit-core">N</div><i /><b /></div>
       </section>
       <div className="section-heading">
         <div><p className="eyebrow">THE LIBRARY</p><h2>{heading}</h2></div>
-        <button className="refresh" aria-label="Refresh library" onClick={() => setReloadKey((value) => value + 1)}>↻</button>
+        <button className="refresh" aria-label={t("refresh")} onClick={() => setReloadKey((value) => value + 1)}>↻</button>
       </div>
       <div className="library-tools">
         <div className="filters" role="group" aria-label="Filter media category">
-          {categories.map((name) => <button key={name} className={category === name ? "filter active" : "filter"} onClick={() => setCategory(name)}>{name}</button>)}
+          {categories.map((name) => <button key={name} aria-pressed={category === name} className={category === name ? "filter active" : "filter"} onClick={() => setCategory(name)}>{t(name.toLowerCase() as "all" | "videos" | "photos" | "audio")}</button>)}
         </div>
-        <label className="searchbox"><span aria-hidden="true">⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Search media titles" placeholder="Search your library" /></label>
+        <label className="searchbox"><span aria-hidden="true">⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} aria-label={t("search")} placeholder={t("searchPlaceholder")} /></label>
       </div>
-      {error && <div className="notice" role="alert"><span>{error}</span><button onClick={() => setReloadKey((value) => value + 1)}>Retry</button></div>}
+      {error && destination !== "Profile" && <div className="notice" role="alert"><span>{error}</span><button onClick={retryLibrary}>{t("retry")}</button></div>}
       {notice && <div className="notice" role="status">{notice}</div>}
-      {error ? null : loading ? <div className="media-grid" aria-label="Loading media">{[0, 1, 2, 3].map((key) => <div className="skeleton-card" key={key}><div /><span /><span /></div>)}</div> :
-        visibleItems.length === 0 ? <div className="empty-state"><div className="empty-icon">✦</div><h3>{items.length ? "No matches found" : "Your next favorite starts here"}</h3><p>{items.length ? "Try another title or category." : "Approved media from connected communities will appear here. Nothing is shown until it is authorized and available."}</p></div> :
+      {destination === "Profile" ? <section className="profile-settings" aria-labelledby="profile-title">
+        <h2 id="profile-title">{t("profile")}</h2>
+        <p className="profile-name">{telegramUser ? [telegramUser.first_name, telegramUser.last_name].filter(Boolean).join(" ") : "Telegram user"}</p>
+        {telegramUser?.username && <p className="profile-username">@{telegramUser.username}</p>}
+        <p className="profile-caption">{t("displayName")}</p>
+        <label className="preference-row">{t("language")}
+          <select value={preferences.language} onChange={(event) => setPreferences((current) => ({ ...current, language: event.target.value as AppLanguage }))}>
+            <option value="en">English</option><option value="bn">বাংলা</option><option value="ar">العربية</option><option value="hi">हिन्दी</option><option value="ur">اردو</option>
+          </select>
+        </label>
+        <label className="preference-row">{t("appearance")}
+          <input type="checkbox" checked={preferences.lightMode} onChange={(event) => setPreferences((current) => ({ ...current, lightMode: event.target.checked }))} />
+        </label>
+        <label className="preference-row">{t("autoNext")}
+          <input type="checkbox" checked={preferences.autoNext} onChange={(event) => setPreferences((current) => ({ ...current, autoNext: event.target.checked }))} />
+        </label>
+        <p className="profile-caption">{t("savePreferences")}</p>
+      </section> : error ? null : loading ? <div className="media-grid" aria-label="Loading media" aria-busy="true">{[0, 1, 2, 3].map((key) => <div className="skeleton-card" key={key}><div /><span /><span /></div>)}</div> :
+        visibleItems.length === 0 ? <div className="empty-state" role="status"><div className="empty-icon">✦</div><h3>{items.length ? t("noMatches") : t("emptyTitle")}</h3><p>{items.length ? "Try another title or category." : t("emptyDescription")}</p></div> :
           <div className="media-grid">
             {visibleItems.map((item, index) => <article className="media-card" key={item.id}>
               <button className="card-open" aria-label={`Play ${item.title}`} onClick={() => {
@@ -254,20 +326,20 @@ function App() {
               <button className={item.is_favorite ? "favorite-button active" : "favorite-button"} aria-label={item.is_favorite ? `Remove ${item.title} from favorites` : `Add ${item.title} to favorites`} onClick={() => void toggleFavorite(item)}>{item.is_favorite ? "♥" : "♡"}</button>
             </article>)}
           </div>}
-      {!loading && cursor && <button className="load-more" disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? "Loading…" : "Load more"}</button>}
+      {!loading && destination !== "Profile" && cursor && <button className="load-more" aria-busy={loadingMore} disabled={loadingMore} onClick={() => void loadMore()}>{loadingMore ? "Loading…" : "Load more"}</button>}
       <nav className="bottom-nav" aria-label="Library navigation">
-        {destinations.map((name, index) => <button key={name} className={destination === name ? "nav-item selected" : "nav-item"} onClick={() => {
+        {destinations.map((name, index) => <button key={name} aria-current={destination === name ? "page" : undefined} className={destination === name ? "nav-item selected" : "nav-item"} onClick={() => {
           setDestination(name);
-          setNotice(name === "Profile" ? "Profile settings are not available in this release." : "");
+          setNotice("");
           if (name === "Search") document.querySelector<HTMLInputElement>(".searchbox input")?.focus();
           if (name === "Favorites" || name === "History" || name === "Home" || name === "Explore") {
             setReloadKey((value) => value + 1);
           }
-        }}><span aria-hidden="true">{["⌂", "◈", "⌕", "♡", "◷", "◉"][index]}</span>{name}</button>)}
+        }}><span aria-hidden="true">{["⌂", "◈", "⌕", "♡", "◷", "◉"][index]}</span>{t(name.toLowerCase() as "home" | "explore" | "search" | "favorites" | "history" | "profile")}</button>)}
       </nav>
       {selected && <div className="player-backdrop" role="presentation" onClick={() => setSelected(null)}>
         <section className="player-panel" role="dialog" aria-modal="true" aria-labelledby="player-title" onClick={(event) => event.stopPropagation()}>
-          <button className="player-close" aria-label="Close media details" onClick={() => setSelected(null)}>×</button>
+          <button ref={closePlayerRef} className="player-close" aria-label={t("closePlayer")} onClick={() => setSelected(null)}>×</button>
           <p className="eyebrow">YOUR PRIVATE LIBRARY</p>
           <h2 id="player-title">{selected.title}</h2>
           {selected.media_type === "video" ?
@@ -281,10 +353,21 @@ function App() {
                 if (selected.progress_seconds && selected.progress_seconds > 0) event.currentTarget.currentTime = selected.progress_seconds;
               }}
               onTimeUpdate={(event) => void saveProgress(selected, event.currentTarget.currentTime)}
+              onEnded={(event) => {
+                void saveProgress(selected, event.currentTarget.currentTime, true);
+                playNext(selected);
+              }}
             /> :
             selected.media_type === "audio" ?
               <audio className="audio-player" src={endpoint(selected.streamUrl)} controls preload="metadata"
-                onTimeUpdate={(event) => void saveProgress(selected, event.currentTarget.currentTime)} /> :
+                onLoadedMetadata={(event) => {
+                  if (selected.progress_seconds && selected.progress_seconds > 0) event.currentTarget.currentTime = selected.progress_seconds;
+                }}
+                onTimeUpdate={(event) => void saveProgress(selected, event.currentTarget.currentTime)}
+                onEnded={(event) => {
+                  void saveProgress(selected, event.currentTarget.currentTime, true);
+                  playNext(selected);
+                }} /> :
               selected.media_type === "photo" ?
                 <img className="detail-photo" src={endpoint(selected.streamUrl)} alt={selected.title} /> :
                 <p className="player-loading">Preview is not available for this document type.</p>}
@@ -305,7 +388,7 @@ function App() {
               </button>
             </>}
           </div>
-          <button className="sign-out" onClick={() => void signOut()}>End library session</button>
+          <button className="sign-out" onClick={() => void signOut()}>{t("endSession")}</button>
         </section>
       </div>}
     </main>

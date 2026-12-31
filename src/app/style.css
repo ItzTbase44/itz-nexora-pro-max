@@ -68,6 +68,12 @@ h1,h2,h3,p{margin-top:0}
 .video-player,.audio-player,.detail-photo{display:block;width:100%;max-height:65dvh;border-radius:10px;background:#000;object-fit:contain}
 .player-loading{min-height:180px;display:grid;place-items:center;color:var(--muted)}
 .sign-out{margin-top:20px;padding:9px 14px;border:1px solid var(--line);border-radius:18px;background:transparent;color:var(--muted);font-size:11px;cursor:pointer}
+.profile-settings{max-width:680px;margin:32px auto;padding:24px;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--text)}
+.profile-settings h2{font:500 28px "Playfair Display",serif;margin:0 0 16px}.profile-name{font-size:18px;font-weight:600;margin:0 0 4px}.profile-username,.profile-caption{font-size:12px;color:var(--muted);margin:0 0 18px}
+.preference-row{min-height:54px;padding:12px 0;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:18px;font-size:13px}
+.preference-row select{max-width:55%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text)}
+.preference-row input[type=checkbox]{width:20px;height:20px;accent-color:var(--gold)}
+.nav-item[aria-current=page]{color:var(--gold)}.nav-item:focus-visible,.icon-button:focus-visible,.refresh:focus-visible,.player-close:focus-visible,.report-button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 .media-report{margin-top:20px;padding:14px;border:1px solid var(--line);border-radius:12px;display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:12px;color:var(--muted);font-size:11px}
 .media-report .report-error{flex-basis:100%;margin:0;color:#e58f92}
 .media-report label{display:grid;gap:7px}.media-report select{max-width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font:inherit}

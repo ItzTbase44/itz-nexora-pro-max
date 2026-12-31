@@ -26,9 +26,12 @@ async function signedInitData(botToken: string, authDate: number): Promise<strin
 function fakeEnv(overrides: {
   membership?: boolean;
   media?: boolean;
+  session?: boolean;
+  accessClass?: "general" | "age_restricted";
 } = {}): Env {
   const membership = overrides.membership ?? true;
   const mediaExists = overrides.media ?? true;
+  const sessionExists = overrides.session ?? true;
   const db = {
     prepare(sql: string) {
       return {
@@ -38,14 +41,15 @@ function fakeEnv(overrides: {
               return { results: membership ? [{ tenant_id: "tenant-1" }] : [] };
             },
             async first() {
-              if (sql.includes("web_sessions")) return { telegram_user_id: "7001" };
-              if (sql.includes("FROM media_items") && mediaExists) {
+              if (sql.includes("web_sessions")) return sessionExists ? { telegram_user_id: "7001" } : null;
+              if (sql.includes("FROM media_items") && mediaExists &&
+                  (overrides.accessClass !== "age_restricted" || !sql.includes("access_class = 'general'"))) {
                 return {
                   tenant_id: "tenant-1",
                   object_key: "private/tenant-1/media-1",
                   content_type: "video/mp4",
                   byte_size: 100,
-                  access_class: "general",
+                  access_class: overrides.accessClass ?? "general",
                 };
               }
               return null;
@@ -144,6 +148,14 @@ describe("private media sessions and stream authorization", () => {
       headers: { cookie: `nexora_session=${"a".repeat(64)}` },
     }), fakeEnv({ media: false }), "media-1");
     expect(missing.status).toBe(404);
+    const expired = await streamPrivateMedia(new Request("https://library.test/api/media/media-1/stream", {
+      headers: { cookie: `nexora_session=${"a".repeat(64)}` },
+    }), fakeEnv({ session: false }), "media-1");
+    expect(expired.status).toBe(401);
+    const ageRestricted = await streamPrivateMedia(new Request("https://library.test/api/media/media-1/stream", {
+      headers: { cookie: `nexora_session=${"a".repeat(64)}` },
+    }), fakeEnv({ accessClass: "age_restricted" }), "media-1");
+    expect(ageRestricted.status).toBe(404);
   });
 });
 
