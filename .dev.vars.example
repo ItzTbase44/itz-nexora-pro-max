@@ -1,0 +1,5 @@
+# Local-only placeholders. Never use these values for a deployed bot.
+TELEGRAM_BOT_TOKEN=replace-with-local-test-token
+TELEGRAM_WEBHOOK_SECRET=replace-with-at-least-32-random-characters
+OWNER_TELEGRAM_IDS=
+MINI_APP_ORIGIN=http://localhost:5173
