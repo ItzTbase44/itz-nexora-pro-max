@@ -40,8 +40,13 @@ apply to a fresh in-memory SQLite database. The latest local checks passed:
 covered migrations 0001–0003. Tests exercise webhook validation/dedupe/retry,
 session authorization, private stream ranges, ingestion opt-in/dedupe, moderation,
 callback registry, scheduled delivery/retry, and catalog query binding. The owner
-acceptance checklist is in `docs/DEPLOYMENT.md`. Linting is not configured; no lint
-result is claimed. No live integration or independent security review is claimed.
+acceptance checklist is in `docs/DEPLOYMENT.md`. Browser smoke at 390x844 verified
+responsive rendering, no horizontal overflow, and the theme toggle. The isolated
+browser could not load Telegram's external Mini App SDK, so authenticated launch and
+playback were not tested. GitHub Actions reports `action_required` with no jobs; only
+the local checks above are confirmed, and remote CI is not green/verified. Linting is
+not configured; no lint result is claimed. No live integration or independent
+security review is claimed.
 
 ## Immediate next implementation checklist
 
