@@ -293,6 +293,29 @@ export async function updateFavorite(request: Request, env: Env, mediaId: string
   return json({ ok: true, favorite });
 }
 
+export async function reportMedia(request: Request, env: Env, mediaId: string): Promise<Response> {
+  const auth = await authorizedItem(request, env, mediaId, "tenant_id");
+  if ("response" in auth && auth.response) return auth.response;
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "invalid_json" }, 400);
+  }
+  if (typeof body !== "object" || body === null) return json({ error: "invalid_report" }, 400);
+  const reason = (body as Record<string, unknown>).reason;
+  if (!["unsafe", "copyright", "privacy", "incorrect"].includes(String(reason))) {
+    return json({ error: "invalid_report_reason" }, 400);
+  }
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const inserted = await env.DB.prepare(
+    `INSERT INTO media_reports (id, tenant_id, media_id, reporter_telegram_user_id, reason)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT DO NOTHING`,
+  ).bind(id, String(auth.item.tenant_id), mediaId, String(auth.user.id), reason).run();
+  return json({ ok: true, duplicate: inserted.meta.changes === 0 }, inserted.meta.changes === 0 ? 200 : 201);
+}
+
 export async function recordProgress(request: Request, env: Env, mediaId: string): Promise<Response> {
   const auth = await authorizedItem(request, env, mediaId, "tenant_id, duration_seconds");
   if ("response" in auth && auth.response) return auth.response;

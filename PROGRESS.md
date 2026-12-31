@@ -22,8 +22,8 @@ No live credentials or services have been used.
 | 1. Architecture, schema, security | **Foundation implemented; incomplete** | Worker config, D1 tenant/webhook/media/audit schema, Telegram `initData` verification, webhook secret check and dedupe are present. Media uses a hashed expiring session cookie and origin checks. No full RBAC/owner API, privacy deletion or independent security review. |
 | 2. Group & Channel | **Group moderation slice; otherwise incomplete** | `/connect`, `/warn`, `/mute`, `/ban`, `/kick`, `/unban`, Telegram admin checks, tenant role checks, moderation/audit records, `/start`, `/help`, `/status`, five-language bot menu copy and callback tests exist. Channel management, welcomes, captcha, spam/raid automation, approvals, forum features and complete UI localization remain. |
 | 3. Forward & Bulk | **Queue engine and schemas; creation/management handlers blocked/incomplete** | Durable bulk item state, leases, bounded cron consumer, `copyMessage` delivery, dedupe reservation, Telegram `retry_after`, exponential retry and unknown-delivery dead-letter behavior are implemented in `scheduler.ts`. No safe user-facing route/command creation or pause/resume UI is wired; no arbitrary history enumeration. |
-| 4. Ingestion / R2 | **Opt-in ingestion foundation; incomplete** | Authenticated update ingestion requires tenant ingestion and redistribution opt-ins, skips protected media, enforces standard Bot API 20MB size and D1 storage quota, dedupes source messages, streams authorized files into private R2, records media pending review, and stores Telegram video thumbnail when available. No admin control UI for those opt-ins, moderation review/takedown flow, automatic video-thumbnail generation, album gallery, large-file infrastructure or live R2 integration test. |
-| 5. Mini App / player | **Secure library and basic playback** | Responsive React catalog, categories, search, cursor pagination, theme toggle, real photo/video thumbnails when Telegram supplies one, detail/player controls, private-cookie streaming, seek/range support, favorites and watch progress/history are wired. Profile/preferences, quality transcoding, auto-next, age-verification and live browser authorization tests remain. |
+| 4. Ingestion / R2 | **Opt-in ingestion foundation; incomplete** | Authenticated update ingestion requires tenant ingestion and redistribution opt-ins, skips protected media, enforces standard Bot API 20MB size and D1 storage quota, dedupes source messages, streams authorized files into private R2, records media pending review, and stores Telegram video thumbnail when available. Viewer report submissions are validated and deduplicated in D1. No admin control UI for opt-ins, report review/takedown workflow, automatic video-thumbnail generation, album gallery, large-file infrastructure or live R2 integration test. |
+| 5. Mini App / player | **Secure library and basic playback** | Responsive React catalog, categories, search, cursor pagination, theme toggle, real photo/video thumbnails when Telegram supplies one, detail/player controls, private-cookie streaming, seek/range support, favorites, watch progress/history and media reporting are wired. Profile/preferences, quality transcoding, auto-next, age-verification and live browser authorization tests remain. |
 | 6. AI / automation | **Schema only** | Workflow and automation-run tables, AI config and usage tables exist. No provider client, fallback, quotas, memory, injection defense, triggers or actions. Missing AI credentials are documented; no generated responses are faked. |
 | 7. Owner / subscriptions | **Schema and config placeholders only** | Subscription/plan and payment reconciliation records exist. No Stars invoice handlers, activation authorization, owner console, emergency stop, tenant administration or usage APIs. |
 | 8. QA, reliability, deployment | **Local checks and CI foundation** | CI runs typecheck, unit tests, production build and npm audit. Synthetic tests cover initData, session authorization, private stream ranges, ingestion opt-in/dedupe, moderation, command/callback coverage and scheduled delivery/retry. Webhook inbox reclaims failed/stale updates with a five-attempt ceiling; cron performs bounded bulk/post work and cleanup. No standalone linter, live provider/R2 acceptance or high-volume resilience test. |
@@ -31,15 +31,16 @@ No live credentials or services have been used.
 ## Test evidence
 
 Tests in this repository are synthetic/unit tests; they are not evidence of live
-Telegram, Cloudflare D1/R2, Stars, or AI provider behavior. All seven migrations
+Telegram, Cloudflare D1/R2, Stars, or AI provider behavior. All eight migrations
 apply to a fresh in-memory SQLite database. The latest local checks passed:
-`npm run check`, `npm test` (28 tests across 9 files), `npm run build`,
+`npm run check`, `npm test` (30 tests across 9 files), `npm run build`,
 `npm audit --audit-level=high` (zero advisories), `git diff --check`, and
-`wrangler deploy --dry-run`. Wrangler's dry-run reported 89.69 KiB total upload
-(21.33 KiB gzip) and did not deploy. Earlier Wrangler D1 local migration checks
+`wrangler deploy --dry-run`. The latest Wrangler dry-run reported 90.92 KiB total
+upload (21.52 KiB gzip) and did not deploy. Earlier Wrangler D1 local migration checks
 covered migrations 0001–0003. Tests exercise webhook validation/dedupe/retry,
 session authorization, private stream ranges, ingestion opt-in/dedupe, moderation,
-callback registry, scheduled delivery/retry, and catalog query binding. The owner
+media report persistence/validation, callback registry, scheduled delivery/retry,
+and catalog query binding. The owner
 acceptance checklist is in `docs/DEPLOYMENT.md`. Browser smoke at 390x844 verified
 responsive rendering, no horizontal overflow, and the theme toggle. The isolated
 browser could not load Telegram's external Mini App SDK, so authenticated launch and

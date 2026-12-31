@@ -56,6 +56,10 @@ function App() {
   const [lightMode, setLightMode] = useState(webApp?.colorScheme === "light");
   const [reloadKey, setReloadKey] = useState(0);
   const [selected, setSelected] = useState<MediaItem | null>(null);
+  const [reportReason, setReportReason] = useState("unsafe");
+  const [reporting, setReporting] = useState(false);
+  const [reportSent, setReportSent] = useState(false);
+  const [reportError, setReportError] = useState("");
   const [sessionReady, setSessionReady] = useState(false);
   const progressSentAt = useRef(0);
 
@@ -159,6 +163,25 @@ function App() {
     setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, is_favorite: favorite ? 1 : 0 } : entry));
   }
 
+  async function reportMedia(item: MediaItem) {
+    setReporting(true);
+    setReportError("");
+    try {
+      const response = await fetch(endpoint(`/api/media/${encodeURIComponent(item.id)}/report`), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ reason: reportReason }),
+      });
+      if (!response.ok) throw new Error("Could not submit this report. Your access may have expired.");
+      setReportSent(true);
+    } catch (reason) {
+      setReportError(reason instanceof Error ? reason.message : "Could not submit this report.");
+    } finally {
+      setReporting(false);
+    }
+  }
+
   async function saveProgress(item: MediaItem, progressSeconds: number) {
     const now = Date.now();
     if (now - progressSentAt.current < 15_000 && progressSeconds < 3) return;
@@ -214,7 +237,12 @@ function App() {
         visibleItems.length === 0 ? <div className="empty-state"><div className="empty-icon">✦</div><h3>{items.length ? "No matches found" : "Your next favorite starts here"}</h3><p>{items.length ? "Try another title or category." : "Approved media from connected communities will appear here. Nothing is shown until it is authorized and available."}</p></div> :
           <div className="media-grid">
             {visibleItems.map((item, index) => <article className="media-card" key={item.id}>
-              <button className="card-open" aria-label={`Play ${item.title}`} onClick={() => setSelected(item)}>
+              <button className="card-open" aria-label={`Play ${item.title}`} onClick={() => {
+                setSelected(item);
+                setReportSent(false);
+                setReportReason("unsafe");
+                setReportError("");
+              }}>
                 <div className={`card-art art-${index % 4}`}>
                   {item.thumbnailUrl && <img className="card-thumbnail" src={endpoint(item.thumbnailUrl)} alt="" loading="lazy" />}
                   <span className="art-label">{item.media_type.toUpperCase()}</span>
@@ -261,6 +289,22 @@ function App() {
                 <img className="detail-photo" src={endpoint(selected.streamUrl)} alt={selected.title} /> :
                 <p className="player-loading">Preview is not available for this document type.</p>}
           <p className="player-meta">{selected.media_type.toUpperCase()} <span>·</span> {formatBytes(selected.byte_size)} <span>·</span> {qualityLabel(selected)}</p>
+          <div className="media-report">
+            {reportSent ? <p role="status">Report received for review. Thank you.</p> : <>
+              {reportError && <p className="report-error" role="alert">{reportError}</p>}
+              <label htmlFor="report-reason">Report this media
+                <select id="report-reason" value={reportReason} onChange={(event) => setReportReason(event.target.value)}>
+                  <option value="unsafe">Unsafe or exploitative</option>
+                  <option value="copyright">Rights or redistribution concern</option>
+                  <option value="privacy">Privacy or consent concern</option>
+                  <option value="incorrect">Incorrect media information</option>
+                </select>
+              </label>
+              <button className="report-button" disabled={reporting} onClick={() => void reportMedia(selected)}>
+                {reporting ? "Submitting…" : "Submit report"}
+              </button>
+            </>}
+          </div>
           <button className="sign-out" onClick={() => void signOut()}>End library session</button>
         </section>
       </div>}

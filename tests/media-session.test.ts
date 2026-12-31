@@ -4,6 +4,7 @@ import {
   createMediaSession,
   listPrivateMedia,
   parseByteRange,
+  reportMedia,
   streamPrivateMedia,
 } from "../src/worker/media-library";
 
@@ -183,5 +184,77 @@ describe("private media catalog query binding", () => {
 
     expect(response.status).toBe(200);
     expect(catalogBindings).toEqual(["7001", "tenant-1", "%tea%", "video", "7001", 25]);
+  });
+});
+
+describe("private media reporting", () => {
+  it("persists one validated report per user and media without exposing other tenants", async () => {
+    const writes: unknown[][] = [];
+    const db = {
+      prepare(sql: string) {
+        return {
+          bind(...values: unknown[]) {
+            return {
+              async first() {
+                if (sql.includes("web_sessions")) return { telegram_user_id: "7001" };
+                if (sql.includes("FROM media_items")) return { tenant_id: "tenant-1" };
+                return null;
+              },
+              async all() {
+                return { results: [{ tenant_id: "tenant-1" }] };
+              },
+              async run() {
+                writes.push(values);
+                return { meta: { changes: 1 } };
+              },
+            };
+          },
+        };
+      },
+    } as unknown as D1Database;
+    const response = await reportMedia(new Request("https://library.test/api/media/media-1/report", {
+      method: "POST",
+      headers: {
+        cookie: `nexora_session=${"a".repeat(64)}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ reason: "privacy" }),
+    }), { ...fakeEnv(), DB: db }, "media-1");
+
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ ok: true, duplicate: false });
+    expect(writes[0]).toHaveLength(5);
+    expect(writes[0].slice(1)).toEqual(["tenant-1", "media-1", "7001", "privacy"]);
+  });
+
+  it("rejects invalid report categories before writing", async () => {
+    const db = {
+      prepare(sql: string) {
+        return {
+          bind() {
+            return {
+              async first() {
+                if (sql.includes("web_sessions")) return { telegram_user_id: "7001" };
+                if (sql.includes("FROM media_items")) return { tenant_id: "tenant-1" };
+                return null;
+              },
+              async all() { return { results: [{ tenant_id: "tenant-1" }] }; },
+              async run() { throw new Error("invalid reports must not be written"); },
+            };
+          },
+        };
+      },
+    } as unknown as D1Database;
+    const response = await reportMedia(new Request("https://library.test/api/media/media-1/report", {
+      method: "POST",
+      headers: {
+        cookie: `nexora_session=${"a".repeat(64)}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ reason: "anything" }),
+    }), { ...fakeEnv(), DB: db }, "media-1");
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "invalid_report_reason" });
   });
 });

@@ -9,6 +9,7 @@ import {
   getPrivateThumbnail,
   listPrivateMedia,
   recordProgress,
+  reportMedia,
   streamPrivateMedia,
   updateFavorite,
 } from "./media-library";
@@ -140,7 +141,7 @@ async function route(request: Request, env: Env): Promise<Response> {
   if (url.pathname === "/api/history" && request.method === "GET") {
     return listPrivateMedia(request, env, "history");
   }
-  const mediaMatch = /^\/api\/media\/([a-zA-Z0-9_-]{1,128})\/(stream|thumbnail|favorite|progress)$/.exec(url.pathname);
+  const mediaMatch = /^\/api\/media\/([a-zA-Z0-9_-]{1,128})\/(stream|thumbnail|favorite|progress|report)$/.exec(url.pathname);
   if (mediaMatch) {
     const mediaId = decodeURIComponent(mediaMatch[1]);
     switch (mediaMatch[2]) {
@@ -156,6 +157,9 @@ async function route(request: Request, env: Env): Promise<Response> {
         break;
       case "progress":
         if (request.method === "POST") return recordProgress(request, env, mediaId);
+        break;
+      case "report":
+        if (request.method === "POST") return reportMedia(request, env, mediaId);
         break;
     }
   }

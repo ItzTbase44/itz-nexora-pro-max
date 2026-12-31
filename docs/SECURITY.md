@@ -19,6 +19,9 @@
 - D1 tenant membership checks and filtering by active tenant before media queries.
 - Media records require approved moderation state, redistribution permission and
   general access class before serving.
+- Authenticated report submissions are bound to an authorized media item and
+  reporter identity; reason values are allowlisted and duplicate reports are
+  constrained by the D1 schema. This records reports only; it does not remove media.
 - R2 is bound privately; responses are non-cacheable and set content/security headers.
 - Bot menu callbacks are allowlisted and privileged navigation is restricted to an
   owner-configured Telegram account in private chats. Menu sections do not perform
